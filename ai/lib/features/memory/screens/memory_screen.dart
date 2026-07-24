@@ -30,6 +30,7 @@ class MemoryScreen extends ConsumerWidget {
                   itemCount: entries.length,
                   itemBuilder: (ctx, i) {
                     return _MemoryCard(
+                      key: ValueKey(entries[i].id),
                       entry: entries[i],
                       onDelete: () =>
                           ref.read(memoryProvider.notifier).deleteEntry(entries[i].id),
@@ -205,7 +206,7 @@ class _MemoryCard extends StatefulWidget {
   final MemoryEntry entry;
   final VoidCallback onDelete;
 
-  const _MemoryCard({required this.entry, required this.onDelete});
+  const _MemoryCard({super.key, required this.entry, required this.onDelete});
 
   @override
   State<_MemoryCard> createState() => _MemoryCardState();

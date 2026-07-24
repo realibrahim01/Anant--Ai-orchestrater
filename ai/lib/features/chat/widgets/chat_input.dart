@@ -206,6 +206,7 @@ class _SuggestionChips extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (ctx, i) {
           return InkWell(
+            key: ValueKey(suggestions[i]),
             onTap: () => onTap(suggestions[i]),
             borderRadius: BorderRadius.circular(20),
             child: Container(

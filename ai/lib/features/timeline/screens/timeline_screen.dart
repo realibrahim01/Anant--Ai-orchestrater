@@ -33,6 +33,7 @@ class TimelineScreen extends ConsumerWidget {
                           final task = tasks[i];
                           final isSelected = selectedTask?.id == task.id;
                           return _TaskListItem(
+                            key: ValueKey(task.id),
                             task: task,
                             isSelected: isSelected,
                             onTap: () {
@@ -131,6 +132,7 @@ class _TaskListItem extends StatelessWidget {
   final VoidCallback onTap;
 
   const _TaskListItem({
+    super.key,
     required this.task,
     required this.isSelected,
     required this.onTap,
@@ -360,6 +362,7 @@ class _TaskDetail extends StatelessWidget {
                   itemBuilder: (ctx, i) {
                     final isLast = i == task.steps.length - 1;
                     return _StepItem(
+                      key: ValueKey(task.steps[i].id),
                       step: task.steps[i],
                       stepNumber: i + 1,
                       isLast: isLast,
@@ -516,6 +519,7 @@ class _StepItem extends StatelessWidget {
   final bool isLast;
 
   const _StepItem({
+    super.key,
     required this.step,
     required this.stepNumber,
     required this.isLast,

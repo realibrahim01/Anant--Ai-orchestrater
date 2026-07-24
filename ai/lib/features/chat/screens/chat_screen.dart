@@ -58,6 +58,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     final msg = messages[i];
                     final isLast = i == messages.length - 1;
                     return MessageBubble(
+                      key: ValueKey(msg.id),
                       message: msg,
                       isLast: isLast,
                     ).animate().fadeIn(
