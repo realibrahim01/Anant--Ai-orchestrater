@@ -314,19 +314,84 @@ class Skill extends Equatable {
 
 // ─── Settings Models ──────────────────────────────────────────────────────────
 
+class ApiModelVariant extends Equatable {
+  final String id;           // e.g. 'claude-sonnet-4-5'
+  final String displayName;  // e.g. 'Claude Sonnet 4.5'
+  final String role;         // e.g. 'Planning / Coding'
+  final bool isPrimary;
+
+  const ApiModelVariant({
+    required this.id,
+    required this.displayName,
+    required this.role,
+    this.isPrimary = false,
+  });
+
+  @override
+  List<Object?> get props => [id, displayName, role, isPrimary];
+}
+
 class ApiKeyEntry extends Equatable {
   final String id;
-  final String provider;
+  final String provider;       // e.g. 'Anthropic'
+  final String providerKey;    // e.g. 'anthropic' (slug)
+  final String logoLabel;      // Short icon label
+  final List<ApiModelVariant> models;
+  final String? selectedModelId;
   final bool configured;
+  final String? maskedKey;     // e.g. 'sk-ant-...••••1234'
   final DateTime? lastUsed;
 
   const ApiKeyEntry({
     required this.id,
     required this.provider,
+    required this.providerKey,
+    required this.logoLabel,
+    required this.models,
+    this.selectedModelId,
     required this.configured,
+    this.maskedKey,
     this.lastUsed,
   });
 
+  ApiModelVariant? get selectedModel =>
+      selectedModelId == null
+          ? (models.isNotEmpty
+              ? models.firstWhere((m) => m.isPrimary, orElse: () => models.first)
+              : null)
+          : models.where((m) => m.id == selectedModelId).isNotEmpty
+              ? models.firstWhere((m) => m.id == selectedModelId)
+              : (models.isNotEmpty ? models.first : null);
+
+  ApiKeyEntry copyWith({
+    String? id,
+    String? provider,
+    String? providerKey,
+    String? logoLabel,
+    List<ApiModelVariant>? models,
+    Object? selectedModelId = _sentinel,
+    bool? configured,
+    Object? maskedKey = _sentinel,
+    Object? lastUsed = _sentinel,
+  }) {
+    return ApiKeyEntry(
+      id: id ?? this.id,
+      provider: provider ?? this.provider,
+      providerKey: providerKey ?? this.providerKey,
+      logoLabel: logoLabel ?? this.logoLabel,
+      models: models ?? this.models,
+      selectedModelId: identical(selectedModelId, _sentinel)
+          ? this.selectedModelId
+          : selectedModelId as String?,
+      configured: configured ?? this.configured,
+      maskedKey: identical(maskedKey, _sentinel) ? this.maskedKey : maskedKey as String?,
+      lastUsed: identical(lastUsed, _sentinel) ? this.lastUsed : lastUsed as DateTime?,
+    );
+  }
+
   @override
-  List<Object?> get props => [id, provider, configured, lastUsed];
+  List<Object?> get props => [id, provider, configured, selectedModelId, maskedKey, lastUsed];
 }
+
+// Top-level sentinel for nullable copyWith fields
+const _sentinel = Object();

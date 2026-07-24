@@ -15,12 +15,14 @@
 - [x] Task Timeline screen (step-by-step task stages with pass/fail badges)
 - [x] Project Explorer / Workspace screen
 - [x] Memory Viewer screen
-- [x] Settings screen (API keys, rules, skills)
+- [x] Settings screen — API Keys (per-provider brand colors, model variant chips, masked key display/reveal, real save/remove via notifier)
+- [x] Settings screen — Rules, Skills, Preferences panels
+- [x] Chat model indicator dynamically reads active model from API keys provider
 
 ## Phase 4: State Management
-- [x] Models: Task, TaskStep, Project, Message, MemoryEntry, Rule, Skill
-- [x] Providers: chat, tasks, projects, memory, settings
-- [x] Mock data for all screens
+- [x] Models: Task, TaskStep, Project, Message, MemoryEntry, Rule, Skill, ApiKeyEntry + ApiModelVariant
+- [x] Providers: chat, tasks, projects, memory, settings (apiKeys with updateKey/removeKey/selectModel)
+- [x] Mock data — 6 providers: Anthropic, OpenAI, Google, OpenRouter, Mistral, Groq with real model variants
 
 ## Phase 5: Polish
 - [ ] Animations and transitions

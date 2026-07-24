@@ -246,4 +246,48 @@ final apiKeysProvider =
 
 class ApiKeysNotifier extends StateNotifier<List<ApiKeyEntry>> {
   ApiKeysNotifier() : super(mockApiKeys);
+
+  /// Save a new API key for a provider (masks it for display).
+  void updateKey(String id, String rawKey) {
+    if (rawKey.trim().isEmpty) return;
+    final masked = _maskKey(rawKey.trim());
+    state = state.map((e) {
+      if (e.id == id) {
+        return e.copyWith(
+          configured: true,
+          maskedKey: masked,
+          lastUsed: DateTime.now(),
+        );
+      }
+      return e;
+    }).toList();
+  }
+
+  /// Remove key (set unconfigured).
+  void removeKey(String id) {
+    state = state.map((e) {
+      if (e.id == id) {
+        return e.copyWith(configured: false, maskedKey: null, lastUsed: null);
+      }
+      return e;
+    }).toList();
+  }
+
+  /// Change the selected model for a provider.
+  void selectModel(String id, String modelId) {
+    state = state.map((e) {
+      if (e.id == id) {
+        return e.copyWith(selectedModelId: modelId);
+      }
+      return e;
+    }).toList();
+  }
+
+  /// Mask a key for display: first 12 chars + dots + last 4.
+  String _maskKey(String raw) {
+    if (raw.length <= 16) return '•' * raw.length;
+    final prefix = raw.substring(0, 12);
+    final suffix = raw.substring(raw.length - 4);
+    return '$prefix••••••••••••$suffix';
+  }
 }

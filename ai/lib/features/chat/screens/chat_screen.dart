@@ -83,6 +83,14 @@ class _ChatTopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final project = ref.watch(selectedProjectProvider);
+    final apiKeys = ref.watch(apiKeysProvider);
+
+    // Show the primary configured provider's selected model
+    final configuredKey = apiKeys.where((k) => k.configured).isNotEmpty
+        ? apiKeys.firstWhere((k) => k.configured)
+        : null;
+    final modelLabel = configuredKey?.selectedModel?.displayName ?? 'No model';
+
     return Container(
       height: 60,
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -122,7 +130,7 @@ class _ChatTopBar extends ConsumerWidget {
                     size: 14, color: AppTheme.accentWarning),
                 const SizedBox(width: 4),
                 Text(
-                  'Claude Sonnet',
+                  modelLabel,
                   style: Theme.of(context)
                       .textTheme
                       .labelSmall
@@ -136,6 +144,7 @@ class _ChatTopBar extends ConsumerWidget {
     );
   }
 }
+
 
 class _EmptyState extends StatelessWidget {
   const _EmptyState();

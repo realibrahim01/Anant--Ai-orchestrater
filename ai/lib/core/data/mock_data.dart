@@ -352,25 +352,147 @@ final mockSkills = [
 
 final mockApiKeys = [
   ApiKeyEntry(
-    id: 'key-1',
-    provider: 'Anthropic (Claude)',
+    id: 'key-anthropic',
+    provider: 'Anthropic',
+    providerKey: 'anthropic',
+    logoLabel: 'ANT',
+    models: const [
+      ApiModelVariant(
+        id: 'claude-sonnet-4-5',
+        displayName: 'Claude Sonnet 4.5',
+        role: 'Planning · Coding (Primary)',
+        isPrimary: true,
+      ),
+      ApiModelVariant(
+        id: 'claude-opus-4',
+        displayName: 'Claude Opus 4',
+        role: 'Complex Reasoning',
+      ),
+      ApiModelVariant(
+        id: 'claude-haiku-3-5',
+        displayName: 'Claude Haiku 3.5',
+        role: 'Intent Classification (Fast)',
+      ),
+    ],
     configured: true,
+    maskedKey: 'sk-ant-api03-••••••••••••••••••••••Xm5A',
     lastUsed: DateTime.now().subtract(const Duration(hours: 2)),
   ),
   ApiKeyEntry(
-    id: 'key-2',
-    provider: 'OpenAI (GPT)',
+    id: 'key-openai',
+    provider: 'OpenAI',
+    providerKey: 'openai',
+    logoLabel: 'OAI',
+    models: const [
+      ApiModelVariant(
+        id: 'gpt-4o',
+        displayName: 'GPT-4o',
+        role: 'Coding Fallback · Vision',
+        isPrimary: true,
+      ),
+      ApiModelVariant(
+        id: 'gpt-4o-mini',
+        displayName: 'GPT-4o Mini',
+        role: 'Intent Classification',
+      ),
+      ApiModelVariant(
+        id: 'o3',
+        displayName: 'o3',
+        role: 'Deep Reasoning',
+      ),
+    ],
     configured: true,
+    maskedKey: 'sk-proj-••••••••••••••••••••••••••T3BlbkFJ',
     lastUsed: DateTime.now().subtract(const Duration(days: 5)),
   ),
   ApiKeyEntry(
-    id: 'key-3',
+    id: 'key-google',
     provider: 'Google (Gemini)',
+    providerKey: 'google',
+    logoLabel: 'GGL',
+    models: const [
+      ApiModelVariant(
+        id: 'gemini-2-5-pro',
+        displayName: 'Gemini 2.5 Pro',
+        role: 'Long-Context Summarization (Primary)',
+        isPrimary: true,
+      ),
+      ApiModelVariant(
+        id: 'gemini-2-5-flash',
+        displayName: 'Gemini 2.5 Flash',
+        role: 'Fast Inference · Embeddings',
+      ),
+      ApiModelVariant(
+        id: 'gemini-2-0-flash',
+        displayName: 'Gemini 2.0 Flash',
+        role: 'Vision Verification',
+      ),
+    ],
     configured: false,
   ),
   ApiKeyEntry(
-    id: 'key-4',
+    id: 'key-openrouter',
     provider: 'OpenRouter',
+    providerKey: 'openrouter',
+    logoLabel: 'OR',
+    models: const [
+      ApiModelVariant(
+        id: 'openrouter/auto',
+        displayName: 'Auto (Best Match)',
+        role: 'Automatic routing to best model',
+        isPrimary: true,
+      ),
+      ApiModelVariant(
+        id: 'meta-llama/llama-3.3-70b-instruct',
+        displayName: 'Llama 3.3 70B',
+        role: 'Open-source coding fallback',
+      ),
+      ApiModelVariant(
+        id: 'deepseek/deepseek-r1',
+        displayName: 'DeepSeek R1',
+        role: 'Reasoning tasks',
+      ),
+    ],
+    configured: false,
+  ),
+  ApiKeyEntry(
+    id: 'key-mistral',
+    provider: 'Mistral AI',
+    providerKey: 'mistral',
+    logoLabel: 'MST',
+    models: const [
+      ApiModelVariant(
+        id: 'mistral-large-latest',
+        displayName: 'Mistral Large',
+        role: 'Planning · Code (EU-hosted)',
+        isPrimary: true,
+      ),
+      ApiModelVariant(
+        id: 'mistral-small-latest',
+        displayName: 'Mistral Small',
+        role: 'Fast classification',
+      ),
+    ],
+    configured: false,
+  ),
+  ApiKeyEntry(
+    id: 'key-groq',
+    provider: 'Groq',
+    providerKey: 'groq',
+    logoLabel: 'GRQ',
+    models: const [
+      ApiModelVariant(
+        id: 'llama-3.3-70b-versatile',
+        displayName: 'Llama 3.3 70B',
+        role: 'Ultra-fast intent classification',
+        isPrimary: true,
+      ),
+      ApiModelVariant(
+        id: 'moonshotai/kimi-k2-instruct',
+        displayName: 'Kimi K2',
+        role: 'Coding tasks',
+      ),
+    ],
     configured: false,
   ),
 ];

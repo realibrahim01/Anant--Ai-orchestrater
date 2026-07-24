@@ -208,23 +208,86 @@ class _ApiKeysPanel extends ConsumerWidget {
         children: [
           _SectionHeader(
             title: 'API Keys',
-            subtitle: 'Provider credentials — encrypted at rest via DPAPI.',
+            subtitle:
+                'Provider credentials for model routing — stored encrypted at rest (DPAPI). '
+                'Each provider can have a preferred model selected for specific task types.',
             icon: Icons.key_rounded,
+          ),
+          const SizedBox(height: 8),
+          // Info banner
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppTheme.accentInfo.withOpacity(0.07),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppTheme.accentInfo.withOpacity(0.2)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    size: 15, color: AppTheme.accentInfo),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Keys are never sent to Anant servers. They are stored locally and injected only during tool execution.',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: AppTheme.accentInfo.withOpacity(0.9)),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 20),
           for (var i = 0; i < keys.length; i++)
-            _ApiKeyCard(entry: keys[i])
-                .animate()
-                .fadeIn(duration: 200.ms, delay: (i * 50).ms),
+            _ApiKeyCard(
+              entry: keys[i],
+              onSave: (rawKey) =>
+                  ref.read(apiKeysProvider.notifier).updateKey(keys[i].id, rawKey),
+              onRemove: () =>
+                  ref.read(apiKeysProvider.notifier).removeKey(keys[i].id),
+              onModelSelect: (modelId) =>
+                  ref.read(apiKeysProvider.notifier).selectModel(keys[i].id, modelId),
+            ).animate().fadeIn(duration: 200.ms, delay: (i * 60).ms),
         ],
       ),
     );
   }
 }
 
+// Provider brand colors
+Color _providerColor(String providerKey) {
+  switch (providerKey) {
+    case 'anthropic':
+      return const Color(0xFFD4915A);
+    case 'openai':
+      return const Color(0xFF74AA9C);
+    case 'google':
+      return const Color(0xFF4285F4);
+    case 'openrouter':
+      return const Color(0xFF9B59B6);
+    case 'mistral':
+      return const Color(0xFFFF7000);
+    case 'groq':
+      return const Color(0xFFF55036);
+    default:
+      return AppTheme.accentPrimary;
+  }
+}
+
 class _ApiKeyCard extends StatefulWidget {
   final ApiKeyEntry entry;
-  const _ApiKeyCard({required this.entry});
+  final ValueChanged<String> onSave;
+  final VoidCallback onRemove;
+  final ValueChanged<String> onModelSelect;
+
+  const _ApiKeyCard({
+    required this.entry,
+    required this.onSave,
+    required this.onRemove,
+    required this.onModelSelect,
+  });
 
   @override
   State<_ApiKeyCard> createState() => _ApiKeyCardState();
@@ -232,6 +295,8 @@ class _ApiKeyCard extends StatefulWidget {
 
 class _ApiKeyCardState extends State<_ApiKeyCard> {
   bool _editing = false;
+  bool _showKey = false;
+  bool _saving = false;
   final _controller = TextEditingController();
 
   @override
@@ -240,118 +305,300 @@ class _ApiKeyCardState extends State<_ApiKeyCard> {
     super.dispose();
   }
 
+  Future<void> _handleSave() async {
+    if (_controller.text.trim().isEmpty) return;
+    setState(() => _saving = true);
+    await Future.delayed(const Duration(milliseconds: 400));
+    widget.onSave(_controller.text.trim());
+    _controller.clear();
+    setState(() {
+      _saving = false;
+      _editing = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
+    final brandColor = _providerColor(entry.providerKey);
+    final selectedModel = entry.selectedModel;
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.only(bottom: 14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
         decoration: BoxDecoration(
           color: AppTheme.bgCard,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppTheme.borderSubtle),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: _editing
+                ? brandColor.withOpacity(0.4)
+                : entry.configured
+                    ? brandColor.withOpacity(0.15)
+                    : AppTheme.borderSubtle,
+            width: _editing ? 1.5 : 1,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: entry.configured
-                        ? AppTheme.accentSuccess.withOpacity(0.1)
-                        : AppTheme.bgElevated,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: entry.configured
-                          ? AppTheme.accentSuccess.withOpacity(0.3)
-                          : AppTheme.borderSubtle,
+            // ── Header ───────────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              child: Row(
+                children: [
+                  // Provider logo badge
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: brandColor.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: brandColor.withOpacity(0.25)),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      entry.logoLabel,
+                      style: TextStyle(
+                        fontFamily: 'GeistMono',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: brandColor,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                   ),
-                  child: Icon(
-                    entry.configured
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 18,
-                    color: entry.configured
-                        ? AppTheme.accentSuccess
-                        : AppTheme.textMuted,
+                  const SizedBox(width: 12),
+                  // Provider name + status
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              entry.provider,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(color: AppTheme.textPrimary),
+                            ),
+                            const SizedBox(width: 8),
+                            _StatusChip(configured: entry.configured),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        if (entry.configured && entry.lastUsed != null)
+                          Text(
+                            'Last used ${_timeAgo(entry.lastUsed!)}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: AppTheme.textMuted),
+                          )
+                        else if (!entry.configured)
+                          Text(
+                            'No key configured',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: AppTheme.accentWarning),
+                          ),
+                      ],
+                    ),
                   ),
+                  // Action buttons
+                  if (entry.configured && !_editing) ...[
+                    _CardButton(
+                      icon: Icons.delete_outline_rounded,
+                      color: AppTheme.accentDanger,
+                      tooltip: 'Remove key',
+                      onTap: widget.onRemove,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  _CardButton(
+                    icon: _editing
+                        ? Icons.close_rounded
+                        : entry.configured
+                            ? Icons.refresh_rounded
+                            : Icons.add_rounded,
+                    color: _editing ? AppTheme.textMuted : brandColor,
+                    tooltip: _editing
+                        ? 'Cancel'
+                        : entry.configured
+                            ? 'Update key'
+                            : 'Add key',
+                    onTap: () => setState(() {
+                      _editing = !_editing;
+                      if (!_editing) _controller.clear();
+                    }),
+                  ),
+                ],
+              ),
+            ),
+
+            // ── Masked key display (when configured & not editing) ────────
+            if (entry.configured && !_editing && entry.maskedKey != null) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lock_outline_rounded,
+                        size: 13, color: AppTheme.textMuted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _showKey
+                            ? (entry.maskedKey ?? '')
+                            : '•' * 36,
+                        style: const TextStyle(
+                          fontFamily: 'GeistMono',
+                          fontSize: 12,
+                          color: AppTheme.textMuted,
+                          letterSpacing: 1,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => setState(() => _showKey = !_showKey),
+                      child: Icon(
+                        _showKey
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        size: 15,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Column(
+              ),
+            ],
+
+            // ── Edit / Add key input ──────────────────────────────────────
+            if (_editing) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      entry.provider,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: AppTheme.textPrimary,
-                          ),
+                      'Enter API key',
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: AppTheme.textMuted, letterSpacing: 0.8),
                     ),
-                    if (entry.lastUsed != null)
-                      Text(
-                        'Last used: ${_timeAgo(entry.lastUsed!)}',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      )
-                    else
-                      Text(
-                        'Not configured',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: AppTheme.accentWarning,
-                            ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _controller,
+                      obscureText: !_showKey,
+                      autofocus: true,
+                      style: const TextStyle(
+                        fontFamily: 'GeistMono',
+                        fontSize: 13,
+                        color: AppTheme.textPrimary,
+                        letterSpacing: 0.5,
                       ),
+                      decoration: InputDecoration(
+                        hintText: 'Paste your ${entry.provider} key here...',
+                        prefixIcon: const Icon(Icons.key_rounded, size: 16),
+                        suffixIcon: GestureDetector(
+                          onTap: () => setState(() => _showKey = !_showKey),
+                          child: Icon(
+                            _showKey
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
+                            size: 16,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ),
+                      onSubmitted: (_) => _handleSave(),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _editing = false;
+                            _controller.clear();
+                          }),
+                          child: const Text('Cancel'),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          onPressed: _saving ? null : _handleSave,
+                          icon: _saving
+                              ? const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 1.5,
+                                      color: Colors.white),
+                                )
+                              : const Icon(Icons.save_rounded, size: 14),
+                          label: Text(_saving ? 'Saving...' : 'Save Key'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: brandColor,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-                const Spacer(),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => _editing = !_editing),
-                  icon: Icon(
-                    _editing ? Icons.close_rounded : Icons.edit_rounded,
-                    size: 14,
-                  ),
-                  label: Text(_editing ? 'Cancel' : (entry.configured ? 'Update' : 'Add Key')),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.accentPrimary,
-                    side: const BorderSide(color: AppTheme.borderDefault),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            if (_editing) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _controller,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  hintText: 'Enter API key (stored encrypted)...',
-                  prefixIcon: Icon(Icons.lock_rounded, size: 16),
-                ),
-                style: const TextStyle(
-                  fontFamily: 'GeistMono',
-                  fontSize: 13,
-                  color: AppTheme.textPrimary,
-                ),
               ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton.icon(
-                  onPressed: () => setState(() => _editing = false),
-                  icon: const Icon(Icons.save_rounded, size: 14),
-                  label: const Text('Save Key'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.accentPrimary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 8),
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
+            ],
+
+            // ── Model selector ────────────────────────────────────────────
+            if (entry.models.isNotEmpty) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'DEFAULT MODEL',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            letterSpacing: 1.2,
+                            color: AppTheme.textMuted,
+                          ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: entry.models.map((model) {
+                        final isSelected =
+                            selectedModel?.id == model.id;
+                        return _ModelChip(
+                          model: model,
+                          isSelected: isSelected,
+                          brandColor: brandColor,
+                          onTap: () => widget.onModelSelect(model.id),
+                        );
+                      }).toList(),
+                    ),
+                    if (selectedModel != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '→ ${selectedModel.role}',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: brandColor.withOpacity(0.8),
+                              fontStyle: FontStyle.italic,
+                            ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -368,6 +615,170 @@ class _ApiKeyCardState extends State<_ApiKeyCard> {
     return '${diff.inMinutes}m ago';
   }
 }
+
+class _StatusChip extends StatelessWidget {
+  final bool configured;
+  const _StatusChip({required this.configured});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: configured
+            ? AppTheme.accentSuccess.withOpacity(0.1)
+            : AppTheme.accentWarning.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(
+              color: configured ? AppTheme.accentSuccess : AppTheme.accentWarning,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            configured ? 'Active' : 'Not set',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: configured ? AppTheme.accentSuccess : AppTheme.accentWarning,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModelChip extends StatefulWidget {
+  final ApiModelVariant model;
+  final bool isSelected;
+  final Color brandColor;
+  final VoidCallback onTap;
+
+  const _ModelChip({
+    required this.model,
+    required this.isSelected,
+    required this.brandColor,
+    required this.onTap,
+  });
+
+  @override
+  State<_ModelChip> createState() => _ModelChipState();
+}
+
+class _ModelChipState extends State<_ModelChip> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: widget.isSelected
+                ? widget.brandColor.withOpacity(0.15)
+                : _hovered
+                    ? AppTheme.bgElevated
+                    : AppTheme.bgSurface,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: widget.isSelected
+                  ? widget.brandColor.withOpacity(0.5)
+                  : AppTheme.borderSubtle,
+              width: widget.isSelected ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.isSelected) ...[
+                Icon(Icons.check_circle_rounded,
+                    size: 11, color: widget.brandColor),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                widget.model.displayName,
+                style: TextStyle(
+                  fontFamily: 'GeistMono',
+                  fontSize: 11,
+                  fontWeight: widget.isSelected
+                      ? FontWeight.w700
+                      : FontWeight.w400,
+                  color: widget.isSelected
+                      ? widget.brandColor
+                      : AppTheme.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CardButton extends StatefulWidget {
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _CardButton({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  State<_CardButton> createState() => _CardButtonState();
+}
+
+class _CardButtonState extends State<_CardButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 130),
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: _hovered
+                  ? widget.color.withOpacity(0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Icon(widget.icon, size: 16, color: widget.color),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
 
 // ─── Rules Panel ─────────────────────────────────────────────────────────────
 
