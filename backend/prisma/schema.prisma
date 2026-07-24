@@ -1,0 +1,236 @@
+// Anant — Database Schema (§15 of Architecture Document)
+// Prisma schema for PostgreSQL + pgvector
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector", schema: "public")]
+}
+
+// ─── Users & Auth ─────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String    @map("password_hash")
+  role          UserRole  @default(MEMBER)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  sessions      Session[]
+  projects      Project[]
+  tasks         Task[]
+  apiKeys       ApiKey[]
+  rules         Rule[]
+  memoryEntries MemoryEntry[]
+  settings      UserSettings?
+
+  @@map("users")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  refreshToken String?  @unique @map("refresh_token")
+  startedAt    DateTime @default(now()) @map("started_at")
+  lastActiveAt DateTime @default(now()) @map("last_active_at")
+  expiresAt    DateTime @map("expires_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model ApiKey {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  provider     String   // e.g. 'anthropic', 'openai', 'google'
+  encryptedKey String   @map("encrypted_key")
+  createdAt    DateTime @default(now()) @map("created_at")
+  lastUsedAt   DateTime? @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@map("api_keys")
+}
+
+model UserSettings {
+  id              String   @id @default(uuid())
+  userId          String   @unique @map("user_id")
+  preferredModels Json     @default("{}") @map("preferred_models")
+  maxTokenBudget  Int      @default(100000) @map("max_token_budget")
+  enableLocalLlm  Boolean  @default(false) @map("enable_local_llm")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+// ─── Projects ─────────────────────────────────────────────────────────────────
+
+model Project {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  name          String
+  workspacePath String?  @map("workspace_path")
+  gitRemote     String?  @map("git_remote")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks         Task[]
+  memoryEntries MemoryEntry[]
+
+  @@map("projects")
+}
+
+// ─── Tasks & Steps ────────────────────────────────────────────────────────────
+
+model Task {
+  id          String     @id @default(uuid())
+  projectId   String     @map("project_id")
+  userId      String     @map("user_id")
+  requestText String     @map("request_text")
+  status      TaskStatus @default(CREATED)
+  domain      String?
+  planJson    Json?      @map("plan_json")
+  metadata    Json       @default("{}")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  completedAt DateTime?  @map("completed_at")
+
+  project Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User       @relation(fields: [userId], references: [id])
+  steps   TaskStep[]
+  logs    Log[]
+
+  @@index([projectId, status])
+  @@index([userId, createdAt])
+  @@map("tasks")
+}
+
+enum TaskStatus {
+  CREATED
+  RULE_CHECK
+  INTENT
+  CONTEXT
+  MEMORY
+  PLAN
+  SKILL_SELECT
+  ROUTE
+  EXECUTE
+  VERIFY
+  DONE
+  FAILED
+}
+
+model TaskStep {
+  id                   String              @id @default(uuid())
+  taskId               String              @map("task_id")
+  skillName            String              @map("skill_name")
+  description          String
+  paramsJson           Json?               @map("params_json")
+  executionResultJson  Json?               @map("execution_result_json")
+  verificationVerdict  VerificationVerdict @default(PENDING) @map("verification_verdict")
+  evidence             String?
+  retryCount           Int                 @default(0) @map("retry_count")
+  durationSeconds      Int?                @map("duration_seconds")
+  createdAt            DateTime            @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("task_steps")
+}
+
+enum VerificationVerdict {
+  PASS
+  FAIL
+  PENDING
+}
+
+// ─── Rules ────────────────────────────────────────────────────────────────────
+
+model Rule {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  name        String
+  description String?
+  triggerJson Json     @map("trigger_json")  // { type, pattern }
+  actionJson  Json     @map("action_json")   // { skill, params }
+  priority    Int      @default(5)
+  enabled     Boolean  @default(true)
+  matchCount  Int      @default(0) @map("match_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, enabled])
+  @@map("rules")
+}
+
+// ─── Skills ───────────────────────────────────────────────────────────────────
+
+model Skill {
+  id           String   @id @default(uuid())
+  name         String   @unique
+  version      String
+  manifestJson Json     @map("manifest_json")
+  enabled      Boolean  @default(true)
+  usageCount   Int      @default(0) @map("usage_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("skills")
+}
+
+// ─── Memory ───────────────────────────────────────────────────────────────────
+
+model MemoryEntry {
+  id               String                   @id @default(uuid())
+  userId           String                   @map("user_id")
+  projectId        String?                  @map("project_id")
+  sourceTaskId     String?                  @map("source_task_id")
+  summary          String
+  /// pgvector embedding (1536-dim for text-embedding-3-small)
+  embedding        Unsupported("vector(1536)")?
+  tags             String[]
+  relevanceScore   Float                    @default(1.0) @map("relevance_score")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  lastReferencedAt DateTime                 @default(now()) @map("last_referenced_at")
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id])
+
+  @@index([userId])
+  @@index([projectId])
+  @@map("memory_entries")
+}
+
+// ─── Logs ─────────────────────────────────────────────────────────────────────
+
+model Log {
+  id          String   @id @default(uuid())
+  taskId      String   @map("task_id")
+  stage       String   // TaskStatus value at the time of this event
+  payloadJson Json     @map("payload_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@map("logs")
+}

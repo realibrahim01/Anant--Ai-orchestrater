@@ -1,9 +1,64 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../models/models.dart';
 import '../data/mock_data.dart';
+import '../services/api_service.dart';
+import '../services/websocket_service.dart';
 
 final _uuid = Uuid();
+
+// ─── Feature Flag ─────────────────────────────────────────────────────────────
+// Set to true once a valid API key/token is stored to enable real API calls.
+// For MVP, flip this manually or wire it to the settings screen.
+final useRealApiProvider = StateProvider<bool>((ref) => false);
+
+// ─── Service Providers ────────────────────────────────────────────────────────
+
+final apiServiceProvider = Provider<ApiService>((ref) {
+  return ApiService(baseUrl: 'http://localhost:3000');
+});
+
+final wsServiceProvider = Provider<WebSocketService>((ref) {
+  final api = ref.watch(apiServiceProvider);
+  return WebSocketService(
+    baseWsUrl: 'ws://localhost:3000',
+    accessToken: api.accessToken,
+  );
+});
+
+// ─── Auth Provider ────────────────────────────────────────────────────────────
+
+final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
+  return AuthNotifier(ref.read(apiServiceProvider));
+});
+
+class AuthState {
+  final bool isLoggedIn;
+  final String? error;
+
+  const AuthState({this.isLoggedIn = false, this.error});
+}
+
+class AuthNotifier extends StateNotifier<AuthState> {
+  final ApiService _api;
+
+  AuthNotifier(this._api) : super(const AuthState());
+
+  Future<void> login(String email, String password) async {
+    try {
+      await _api.login(email, password);
+      state = const AuthState(isLoggedIn: true);
+    } on ApiException catch (e) {
+      state = AuthState(isLoggedIn: false, error: e.message);
+    }
+  }
+
+  void logout() {
+    _api.setToken('');
+    state = const AuthState(isLoggedIn: false);
+  }
+}
 
 // ─── Navigation Provider ──────────────────────────────────────────────────────
 
@@ -14,11 +69,25 @@ final selectedNavIndexProvider = StateProvider<int>((ref) => 0);
 final selectedProjectProvider = StateProvider<Project?>((ref) => mockProjects.first);
 
 final projectsProvider = StateNotifierProvider<ProjectsNotifier, List<Project>>((ref) {
-  return ProjectsNotifier();
+  return ProjectsNotifier(ref);
 });
 
 class ProjectsNotifier extends StateNotifier<List<Project>> {
-  ProjectsNotifier() : super(mockProjects);
+  final Ref _ref;
+
+  ProjectsNotifier(this._ref) : super(mockProjects) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!_ref.read(useRealApiProvider)) return;
+    try {
+      final projects = await _ref.read(apiServiceProvider).getProjects();
+      state = projects;
+    } catch (_) {
+      // Keep mock data on failure
+    }
+  }
 
   void addProject(Project project) {
     state = [...state, project];
@@ -28,11 +97,30 @@ class ProjectsNotifier extends StateNotifier<List<Project>> {
 // ─── Tasks Provider ───────────────────────────────────────────────────────────
 
 final tasksProvider = StateNotifierProvider<TasksNotifier, List<Task>>((ref) {
-  return TasksNotifier();
+  return TasksNotifier(ref);
 });
 
 class TasksNotifier extends StateNotifier<List<Task>> {
-  TasksNotifier() : super(mockTasks);
+  final Ref _ref;
+  final Map<String, StreamSubscription<TaskStageEvent>> _wsSubs = {};
+
+  TasksNotifier(this._ref) : super(mockTasks) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!_ref.read(useRealApiProvider)) return;
+    try {
+      final tasks = await _ref.read(apiServiceProvider).getTasks();
+      state = tasks;
+      // Subscribe to any still-active tasks
+      for (final t in tasks) {
+        if (!t.status.isTerminal) _subscribeToTask(t.id);
+      }
+    } catch (_) {
+      // Keep mock data on failure
+    }
+  }
 
   void addTask(Task task) {
     state = [task, ...state];
@@ -40,6 +128,56 @@ class TasksNotifier extends StateNotifier<List<Task>> {
 
   void updateTask(Task updated) {
     state = state.map((t) => t.id == updated.id ? updated : t).toList();
+  }
+
+  /// Subscribe to WebSocket stage events for a task.
+  void connectTaskStream(String taskId) {
+    if (_wsSubs.containsKey(taskId)) return;
+    if (!_ref.read(useRealApiProvider)) return;
+
+    final sub = _ref.read(wsServiceProvider).subscribeToTask(taskId).listen(
+      (event) => _applyStageEvent(event),
+      onError: (_) {/* Log, don't crash */},
+    );
+    _wsSubs[taskId] = sub;
+  }
+
+  void _applyStageEvent(TaskStageEvent event) {
+    final taskIndex = state.indexWhere((t) => t.id == event.taskId);
+    if (taskIndex < 0) return;
+
+    final task = state[taskIndex];
+    List<TaskStep> steps = List.of(task.steps);
+
+    if (event.step != null) {
+      final stepIdx = steps.indexWhere((s) => s.id == event.step!.id);
+      if (stepIdx >= 0) {
+        steps[stepIdx] = event.step!;
+      } else {
+        steps = [...steps, event.step!];
+      }
+    }
+
+    final updated = task.copyWith(
+      status: event.stage,
+      steps: steps,
+      completedAt: event.stage.isTerminal ? DateTime.now() : null,
+    );
+    updateTask(updated);
+
+    // Unsubscribe on terminal state
+    if (event.stage.isTerminal) {
+      _wsSubs[event.taskId]?.cancel();
+      _wsSubs.remove(event.taskId);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final sub in _wsSubs.values) {
+      sub.cancel();
+    }
+    super.dispose();
   }
 }
 
@@ -66,7 +204,6 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
     );
     state = [...state, userMsg];
 
-    // Simulate streaming assistant response
     final assistantId = _uuid.v4();
     final streamingMsg = ChatMessage(
       id: assistantId,
@@ -77,14 +214,43 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
     );
     state = [...state, streamingMsg];
 
-    await Future.delayed(const Duration(milliseconds: 800));
+    await Future.delayed(const Duration(milliseconds: 600));
 
-    // Simulate task creation for coding/automation intents
-    final isActionable = _detectActionable(content);
-    final taskId = isActionable ? _uuid.v4() : null;
+    String? taskId;
 
-    if (isActionable) {
-      _createMockTask(taskId!, content);
+    if (_ref.read(useRealApiProvider)) {
+      // ── Real API path ──────────────────────────────────────────────────────
+      try {
+        final project = _ref.read(selectedProjectProvider);
+        if (project != null && _detectActionable(content)) {
+          final task = await _ref.read(apiServiceProvider).submitTask(
+            projectId: project.id,
+            requestText: content,
+          );
+          _ref.read(tasksProvider.notifier).addTask(task);
+          _ref.read(tasksProvider.notifier).connectTaskStream(task.id);
+          taskId = task.id;
+        }
+      } on ApiException catch (e) {
+        state = state.map((m) {
+          if (m.id == assistantId) {
+            return m.copyWith(
+              content: '⚠️ API error: ${e.message}',
+              state: MessageState.error,
+            );
+          }
+          return m;
+        }).toList();
+        return;
+      }
+    } else {
+      // ── Mock path ─────────────────────────────────────────────────────────
+      final isActionable = _detectActionable(content);
+      if (isActionable) {
+        final newTaskId = _uuid.v4();
+        _createMockTask(newTaskId, content);
+        taskId = newTaskId;
+      }
     }
 
     final response = _generateResponse(content, taskId);
@@ -151,14 +317,33 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
 
 final memoryProvider =
     StateNotifierProvider<MemoryNotifier, List<MemoryEntry>>((ref) {
-  return MemoryNotifier();
+  return MemoryNotifier(ref);
 });
 
 class MemoryNotifier extends StateNotifier<List<MemoryEntry>> {
-  MemoryNotifier() : super(mockMemoryEntries);
+  final Ref _ref;
 
-  void deleteEntry(String id) {
+  MemoryNotifier(this._ref) : super(mockMemoryEntries) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!_ref.read(useRealApiProvider)) return;
+    try {
+      final entries = await _ref.read(apiServiceProvider).getMemory();
+      state = entries;
+    } catch (_) {}
+  }
+
+  Future<void> deleteEntry(String id) async {
     state = state.where((m) => m.id != id).toList();
+    if (_ref.read(useRealApiProvider)) {
+      try {
+        await _ref.read(apiServiceProvider).deleteMemory(id);
+      } catch (_) {
+        // Optimistic delete — ignore error (already removed locally)
+      }
+    }
   }
 }
 
@@ -177,14 +362,26 @@ final filteredMemoryProvider = Provider<List<MemoryEntry>>((ref) {
 
 final rulesProvider =
     StateNotifierProvider<RulesNotifier, List<Rule>>((ref) {
-  return RulesNotifier();
+  return RulesNotifier(ref);
 });
 
 class RulesNotifier extends StateNotifier<List<Rule>> {
-  RulesNotifier() : super(mockRules);
+  final Ref _ref;
 
-  void toggleRule(String id) {
-    state = state.map((r) {
+  RulesNotifier(this._ref) : super(mockRules) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!_ref.read(useRealApiProvider)) return;
+    try {
+      final rules = await _ref.read(apiServiceProvider).getRules();
+      state = rules;
+    } catch (_) {}
+  }
+
+  Future<void> toggleRule(String id) async {
+    final updated = state.map((r) {
       if (r.id == id) {
         return Rule(
           id: r.id,
@@ -200,10 +397,23 @@ class RulesNotifier extends StateNotifier<List<Rule>> {
       }
       return r;
     }).toList();
+    state = updated;
+
+    if (_ref.read(useRealApiProvider)) {
+      final rule = updated.firstWhere((r) => r.id == id);
+      try {
+        await _ref.read(apiServiceProvider).updateRule(id, {'enabled': rule.enabled});
+      } catch (_) {}
+    }
   }
 
-  void deleteRule(String id) {
+  Future<void> deleteRule(String id) async {
     state = state.where((r) => r.id != id).toList();
+    if (_ref.read(useRealApiProvider)) {
+      try {
+        await _ref.read(apiServiceProvider).deleteRule(id);
+      } catch (_) {}
+    }
   }
 }
 
@@ -211,11 +421,23 @@ class RulesNotifier extends StateNotifier<List<Rule>> {
 
 final skillsProvider =
     StateNotifierProvider<SkillsNotifier, List<Skill>>((ref) {
-  return SkillsNotifier();
+  return SkillsNotifier(ref);
 });
 
 class SkillsNotifier extends StateNotifier<List<Skill>> {
-  SkillsNotifier() : super(mockSkills);
+  final Ref _ref;
+
+  SkillsNotifier(this._ref) : super(mockSkills) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!_ref.read(useRealApiProvider)) return;
+    try {
+      final skills = await _ref.read(apiServiceProvider).getSkills();
+      state = skills;
+    } catch (_) {}
+  }
 
   void toggleSkill(String id) {
     state = state.map((s) {
@@ -241,14 +463,16 @@ class SkillsNotifier extends StateNotifier<List<Skill>> {
 
 final apiKeysProvider =
     StateNotifierProvider<ApiKeysNotifier, List<ApiKeyEntry>>((ref) {
-  return ApiKeysNotifier();
+  return ApiKeysNotifier(ref);
 });
 
 class ApiKeysNotifier extends StateNotifier<List<ApiKeyEntry>> {
-  ApiKeysNotifier() : super(mockApiKeys);
+  final Ref _ref;
+
+  ApiKeysNotifier(this._ref) : super(mockApiKeys);
 
   /// Save a new API key for a provider (masks it for display).
-  void updateKey(String id, String rawKey) {
+  Future<void> updateKey(String id, String rawKey) async {
     if (rawKey.trim().isEmpty) return;
     final masked = _maskKey(rawKey.trim());
     state = state.map((e) {
@@ -261,16 +485,30 @@ class ApiKeysNotifier extends StateNotifier<List<ApiKeyEntry>> {
       }
       return e;
     }).toList();
+
+    if (_ref.read(useRealApiProvider)) {
+      try {
+        final entry = state.firstWhere((e) => e.id == id);
+        await _ref.read(apiServiceProvider).saveApiKey(entry.providerKey, rawKey.trim());
+      } catch (_) {}
+    }
   }
 
   /// Remove key (set unconfigured).
-  void removeKey(String id) {
+  Future<void> removeKey(String id) async {
+    final entry = state.firstWhere((e) => e.id == id);
     state = state.map((e) {
       if (e.id == id) {
         return e.copyWith(configured: false, maskedKey: null, lastUsed: null);
       }
       return e;
     }).toList();
+
+    if (_ref.read(useRealApiProvider)) {
+      try {
+        await _ref.read(apiServiceProvider).removeApiKey(entry.providerKey);
+      } catch (_) {}
+    }
   }
 
   /// Change the selected model for a provider.
@@ -291,3 +529,11 @@ class ApiKeysNotifier extends StateNotifier<List<ApiKeyEntry>> {
     return '$prefix••••••••••••$suffix';
   }
 }
+
+// ─── Task Logs Provider ───────────────────────────────────────────────────────
+
+final taskLogsProvider =
+    FutureProvider.family<List<Map<String, dynamic>>, String>((ref, taskId) async {
+  if (!ref.read(useRealApiProvider)) return [];
+  return ref.read(apiServiceProvider).getTaskLogs(taskId);
+});
