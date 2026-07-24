@@ -20,22 +20,7 @@ RouteObserver<ModalRoute<void>> routeObserver = RouteObserver<ModalRoute<void>>(
 RouterConfig<Object> _buildRouter() {
   return RouterConfig(
     routerDelegate: _AnantRouterDelegate(),
-    routeInformationParser: _AnantRouteInformationParser(),
   );
-}
-
-class _AnantRouteInformationParser
-    extends RouteInformationParser<String> {
-  @override
-  Future<String> parseRouteInformation(
-      RouteInformation routeInformation) async {
-    return routeInformation.uri.toString();
-  }
-
-  @override
-  RouteInformation restoreRouteInformation(String configuration) {
-    return RouteInformation(uri: Uri.parse(configuration));
-  }
 }
 
 class _AnantRouterDelegate extends RouterDelegate<String>
